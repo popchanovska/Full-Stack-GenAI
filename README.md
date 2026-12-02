@@ -53,7 +53,7 @@ cd apps/ai && uv sync && uv run pytest
 Integration tests that need a live database are skipped by default. To run them:
 
 ```bash
-cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5432/triagebot uv run pytest -m integration
+cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot uv run pytest -m integration
 ```
 
 ## Repository layout
