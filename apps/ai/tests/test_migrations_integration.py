@@ -37,8 +37,18 @@ def applied() -> list[str]:
     return apply_all(DATABASE_URL, MIGRATIONS_DIR)
 
 
-def test_applies_the_initial_migration(applied: list[str]) -> None:
-    assert "0001_init" in applied
+def test_records_the_initial_migration(applied: list[str]) -> None:
+    """Asserts the end state, not who got there first.
+
+    Against a fresh database this call applies 0001. Against one the service has
+    already booted against, it was applied then. Both are correct, so asserting
+    `"0001_init" in applied` would fail for the wrong reason.
+    """
+    with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+        cur.execute("SELECT version FROM schema_migrations")
+        versions = {row[0] for row in cur.fetchall()}
+
+    assert "0001_init" in versions
 
 
 def test_creates_the_expected_tables(applied: list[str]) -> None:

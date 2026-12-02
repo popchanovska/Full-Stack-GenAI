@@ -16,6 +16,11 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Configured here rather than at import time so importing this module has no
+    # side effects. Without it our loggers never reach a handler under uvicorn,
+    # and on Render there is no shell to inspect a boot that went wrong.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
+
     settings = get_settings()
     if settings.run_migrations_on_startup:
         applied = apply_all(settings.database_url, settings.migrations_dir)
