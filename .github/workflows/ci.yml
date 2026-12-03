@@ -57,11 +57,10 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
 
-  migrations:
+  # Everything that needs a real database: the migrations against a real
+  # Postgres, then the gateway's webhook tests against the schema they create.
+  integration:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/ai
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -76,6 +75,8 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    env:
+      TRIAGEBOT_TEST_DATABASE_URL: postgresql://triagebot:triagebot@localhost:5432/triagebot
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -83,9 +84,19 @@ jobs:
           python-version: '3.13'
       - run: pip install uv==0.11.6
       - run: uv sync --frozen
+        working-directory: apps/ai
       # Applies the real migrations to a real Postgres and asserts the schema:
       # pgvector installed, the five tables present, chunks.embedding is
       # vector(384), the index is HNSW, and a second run changes nothing.
       - run: uv run pytest -m integration
-        env:
-          TRIAGEBOT_TEST_DATABASE_URL: postgresql://triagebot:triagebot@localhost:5432/triagebot
+        working-directory: apps/ai
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      # Runs the gateway suite with the database present, so the webhook
+      # integration tests stop skipping: redelivery really collapses on the
+      # delivery primary key, and a stale retry really cannot overwrite newer
+      # state. Both claims are about Postgres, not about our code.
+      - run: npm run test --workspace apps/gateway
