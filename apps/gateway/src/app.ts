@@ -1,17 +1,29 @@
 import express, { type Express, type Request, type Response } from 'express';
 
+import type { Database } from './db.js';
+import { createWebhookRouter } from './github/webhook.js';
+
+export interface AppDeps {
+  db: Database;
+  githubWebhookSecret: string;
+}
+
 /**
  * Builds the Express app without binding a port, so tests can exercise it
- * in-process.
+ * in-process. Dependencies are passed in rather than read from the
+ * environment, which is what lets the webhook tests run without a database.
  */
-export function createApp(): Express {
+export function createApp({ db, githubWebhookSecret }: AppDeps): Express {
   const app = express();
 
   // Don't advertise the framework.
   app.disable('x-powered-by');
 
-  // The GitHub webhook on day 2 needs the raw body to verify its HMAC
-  // signature, so it will register its own body parser before this one.
+  // Mounted ahead of express.json() deliberately: the webhook verifies an HMAC
+  // over the raw bytes, and a JSON parser reaching the stream first would
+  // leave only a re-serialised object, which hashes differently.
+  app.use(createWebhookRouter({ db, secret: githubWebhookSecret }));
+
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/healthz', (_req: Request, res: Response) => {

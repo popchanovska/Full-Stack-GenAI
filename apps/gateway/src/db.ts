@@ -31,7 +31,11 @@ export interface PooledClient extends Queryable {
   release(): void;
 }
 
-export interface Database {
+/**
+ * A pool: single statements go through `query`, multi-statement work through a
+ * client checked out with `connect` so BEGIN/COMMIT stay on one connection.
+ */
+export interface Database extends Queryable {
   connect(): Promise<PooledClient>;
 }
 
