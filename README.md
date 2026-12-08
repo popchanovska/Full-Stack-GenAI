@@ -153,23 +153,26 @@ npm ci && npm run lint && npm run typecheck && npm test
 cd apps/ai && uv sync && uv run pytest
 ```
 
-Integration tests that need a live database are skipped by default. To run them:
+Integration tests that need a live database are skipped by default. They
+TRUNCATE every table between cases, so they refuse to run against a database
+whose name does not end in `_test`; `triagebot_test` is created for you on the
+first run. To run them:
 
 ```bash
-cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot uv run pytest -m integration
+cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot_test uv run pytest -m integration
 ```
 
 The gateway's webhook integration tests skip on the same variable:
 
 ```bash
-TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot npm run test -w apps/gateway
+TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot_test npm run test -w apps/gateway
 ```
 
 Tests marked `model` download the embedding model and are skipped by default
 too. To run everything the AI service has:
 
 ```bash
-cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot uv run pytest -m 'integration or model'
+cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot_test uv run pytest -m 'integration or model'
 ```
 
 ## Repository layout

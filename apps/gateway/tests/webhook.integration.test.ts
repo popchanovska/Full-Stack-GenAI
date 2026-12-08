@@ -16,6 +16,7 @@ import { createApp } from '../src/app.js';
 import { createPool } from '../src/db.js';
 import { sign } from '../src/github/signature.js';
 import { WEBHOOK_PATH } from '../src/github/webhook.js';
+import { requireTestDatabase } from './testDatabase.js';
 
 const DATABASE_URL = process.env.TRIAGEBOT_TEST_DATABASE_URL ?? '';
 const SECRET = 'f'.repeat(64);
@@ -66,6 +67,10 @@ describe.skipIf(!DATABASE_URL)('webhook against a live database', () => {
   }
 
   beforeAll(() => {
+    // Throws rather than skips: a misconfigured URL should be loud, because
+    // the next statement in this file truncates every table it finds.
+    requireTestDatabase(DATABASE_URL);
+
     pool = createPool(DATABASE_URL);
     app = createApp({ db: pool, githubWebhookSecret: SECRET });
   });
