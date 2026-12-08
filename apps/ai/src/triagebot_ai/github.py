@@ -65,6 +65,9 @@ class Issue:
     node_id: str
     title: str
     body: str
+    # None where GitHub has no user to report: a deleted account comes back as
+    # a null `user`, and the column is nullable for exactly that reason.
+    author: str | None
     labels: tuple[str, ...]
     state: str
     created_at: str
@@ -93,6 +96,7 @@ def _to_issue(item: dict[str, Any]) -> Issue:
         title=item.get("title") or "",
         # A body-less issue comes back as null, not "".
         body=item.get("body") or "",
+        author=(item.get("user") or {}).get("login"),
         labels=tuple(label["name"] for label in labels if isinstance(label, dict)),
         state=item.get("state") or "open",
         created_at=item.get("created_at") or "",

@@ -72,12 +72,16 @@ def upsert_issue(conn: Connection, repository_id: int, issue: Issue) -> None:
         cur.execute(
             """
             INSERT INTO issues (repository_id, issue_number, github_node_id, title, body,
-                                state, labels, github_created_at, github_updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                author, state, labels, github_created_at, github_updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (repository_id, issue_number) DO UPDATE
                SET github_node_id    = EXCLUDED.github_node_id,
                    title             = EXCLUDED.title,
                    body              = EXCLUDED.body,
+                   -- COALESCE, not a plain overwrite: the list endpoint can
+                   -- report a null user for a deleted account, and an ingest
+                   -- must not blank out an author the webhook already stored.
+                   author            = COALESCE(EXCLUDED.author, issues.author),
                    state             = EXCLUDED.state,
                    labels            = EXCLUDED.labels,
                    github_created_at = EXCLUDED.github_created_at,
@@ -90,6 +94,7 @@ def upsert_issue(conn: Connection, repository_id: int, issue: Issue) -> None:
                 issue.node_id,
                 issue.title,
                 issue.body or None,
+                issue.author,
                 issue.state,
                 list(issue.labels),
                 issue.created_at or None,
