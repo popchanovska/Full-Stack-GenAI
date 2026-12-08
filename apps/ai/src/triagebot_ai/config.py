@@ -27,7 +27,6 @@ class Settings(BaseSettings):
 
     # Compose publishes Postgres on 5433 to stay clear of a host install on 5432.
     database_url: str = "postgresql://triagebot:triagebot@localhost:5433/triagebot"
-    ai_service_port: int = 8000
 
     migrations_dir: Path = _REPO_ROOT / "db" / "migrations"
     # Render's free tier has no shell, so the service migrates itself on boot.

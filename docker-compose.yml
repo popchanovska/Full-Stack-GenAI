@@ -32,7 +32,6 @@ services:
       dockerfile: apps/ai/Dockerfile
     environment:
       TRIAGEBOT_DATABASE_URL: postgresql://triagebot:triagebot@postgres:5432/triagebot
-      TRIAGEBOT_AI_SERVICE_PORT: '8000'
     ports:
       - '8000:8000'
     depends_on:
