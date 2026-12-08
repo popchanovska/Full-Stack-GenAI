@@ -53,7 +53,7 @@ Settings → Developer settings → GitHub Apps → New GitHub App.
 | Setting | Value |
 |---|---|
 | Webhook URL | your smee channel (see below) |
-| Webhook secret | `openssl rand -hex 32`, also in `.env` as `GITHUB_WEBHOOK_SECRET` |
+| Webhook secret | `openssl rand -hex 32`, also in `.env` as `TRIAGEBOT_GITHUB_WEBHOOK_SECRET` |
 | Repository permissions | Issues *read and write*, Contents *read*, Metadata *read* |
 | Subscribe to events | Issues |
 | Installation | Only on this account, only the demo repository |
@@ -76,7 +76,7 @@ The endpoint only trusts the signature, so a signed `curl` is a complete test:
 
 ```bash
 BODY='{"action":"opened","issue":{"number":1,"node_id":"I_1","title":"test","body":null,"user":{"login":"octocat"},"state":"open","labels":[],"created_at":"2026-12-03T10:00:00Z","updated_at":"2026-12-03T10:00:00Z"},"repository":{"name":"triagebot-demo","owner":{"login":"popchanovska"}},"installation":{"id":1}}'
-SIGNATURE="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$GITHUB_WEBHOOK_SECRET" | awk '{print $2}')"
+SIGNATURE="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$TRIAGEBOT_GITHUB_WEBHOOK_SECRET" | awk '{print $2}')"
 curl -i -X POST localhost:3000/webhooks/github \
   -H 'content-type: application/json' \
   -H 'x-github-event: issues' \
@@ -134,14 +134,14 @@ left behind.
 - Embedding runs in batches of 8. That is measured, not arbitrary: peak RSS
   is 315 MB at batch 8 against 536 MB at fastembed's default of 32, and a
   Render free instance has 512 MB.
-- **A full issue ingest needs `GITHUB_TOKEN`.** Documents are cheap: one call
+- **A full issue ingest needs `TRIAGEBOT_GITHUB_TOKEN`.** Documents are cheap: one call
   for the file tree, then contents from `raw.githubusercontent.com`, which is
   off the API budget entirely. Issues are not. GitHub's issues endpoint
   returns pull requests as well, and in `fastapi/fastapi` roughly 96% of
   recent items are PRs — measured: six pages of 100 yielded 25 issues. So
   `--max-issues 300` costs about 75 requests, against an unauthenticated
   ceiling of 60 an hour. Put a classic token with **no scopes** (public data
-  needs none) in `.env` as `GITHUB_TOKEN` to raise it to 5000, or keep
+  needs none) in `.env` as `TRIAGEBOT_GITHUB_TOKEN` to raise it to 5000, or keep
   `--max-issues` under about 100.
 
 ## Tests

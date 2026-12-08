@@ -6,7 +6,7 @@ import pytest
 
 # The unit tests must not need a database, so stop the app migrating on startup
 # before any settings are read.
-os.environ.setdefault("RUN_MIGRATIONS_ON_STARTUP", "false")
+os.environ.setdefault("TRIAGEBOT_RUN_MIGRATIONS_ON_STARTUP", "false")
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "db" / "migrations"
 

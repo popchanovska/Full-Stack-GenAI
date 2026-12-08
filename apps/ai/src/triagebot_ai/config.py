@@ -16,6 +16,13 @@ class Settings(BaseSettings):
         env_file=_REPO_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # Every variable this project owns is namespaced. pydantic-settings
+        # gives the process environment precedence over .env, so a bare
+        # DATABASE_URL exported in a developer's shell profile silently wins
+        # over the one in .env — which is how an ingest once wrote to an
+        # unrelated database and failed on a missing table. A prefix nobody
+        # else uses removes the whole class of collision.
+        env_prefix="TRIAGEBOT_",
     )
 
     # Compose publishes Postgres on 5433 to stay clear of a host install on 5432.

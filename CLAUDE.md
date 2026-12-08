@@ -47,6 +47,7 @@ GitHub OAuth lets a human approve before anything is posted.
 | Migrations | plain SQL applied under `pg_advisory_lock` | Render free has no shell, so startup must be safe to repeat |
 | Triage state | on `triage_runs`, not `issues` | an issue can be re-triaged; GitHub state is not workflow state |
 | Embedding batch size | 8 | measured peak RSS 315 MB, against 536 MB at fastembed's default of 32; Render free is 512 MB |
+| Env var names | every variable this project reads is prefixed `TRIAGEBOT_` | pydantic-settings and `process.loadEnvFile` both let the process environment beat `.env`, so a bare `DATABASE_URL` in a shell profile silently wins; vendor SDK keys keep their conventional names, where a collision means the same key |
 | Webhook ordering | issue upsert guarded on `EXCLUDED.github_updated_at >= issues.github_updated_at` | deliveries are not ordered, so a retried `opened` must not overwrite the `edited` that followed it |
 
 ## Commands

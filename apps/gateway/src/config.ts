@@ -1,17 +1,21 @@
 /**
  * Gateway configuration, validated once at boot.
  *
- * Fail-fast on purpose. A gateway that starts without GITHUB_WEBHOOK_SECRET
- * cannot verify a single signature, and the tempting "just skip verification
- * if no secret is set" shortcut turns a missing environment variable into an
- * open door. Refusing to boot is the only safe failure mode.
+ * Fail-fast on purpose. A gateway that starts without a webhook secret cannot
+ * verify a single signature, and the tempting "just skip verification if no
+ * secret is set" shortcut turns a missing environment variable into an open
+ * door. Refusing to boot is the only safe failure mode.
+ *
+ * Names are prefixed TRIAGEBOT_ because process.loadEnvFile does not override
+ * what is already in the environment: a bare DATABASE_URL in a shell profile
+ * would outrank .env and point the gateway at the wrong database.
  */
 import { z } from 'zod';
 
 const configSchema = z.object({
-  GATEWAY_PORT: z.coerce.number().int().positive().max(65535).default(3000),
-  DATABASE_URL: z.string().min(1, 'is required'),
-  GITHUB_WEBHOOK_SECRET: z.string().min(1, 'is required'),
+  TRIAGEBOT_GATEWAY_PORT: z.coerce.number().int().positive().max(65535).default(3000),
+  TRIAGEBOT_DATABASE_URL: z.string().min(1, 'is required'),
+  TRIAGEBOT_GITHUB_WEBHOOK_SECRET: z.string().min(1, 'is required'),
 });
 
 export interface Config {
@@ -33,8 +37,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   return {
-    port: parsed.data.GATEWAY_PORT,
-    databaseUrl: parsed.data.DATABASE_URL,
-    githubWebhookSecret: parsed.data.GITHUB_WEBHOOK_SECRET,
+    port: parsed.data.TRIAGEBOT_GATEWAY_PORT,
+    databaseUrl: parsed.data.TRIAGEBOT_DATABASE_URL,
+    githubWebhookSecret: parsed.data.TRIAGEBOT_GITHUB_WEBHOOK_SECRET,
   };
 }
