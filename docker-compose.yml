@@ -55,13 +55,21 @@ services:
       dockerfile: apps/gateway/Dockerfile
     environment:
       GATEWAY_PORT: '3000'
+      DATABASE_URL: postgresql://triagebot:triagebot@postgres:5432/triagebot
+      # Substituted from the repository-root .env. The :? form fails the `up`
+      # with this message rather than starting a gateway that cannot verify a
+      # single signature.
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:?set GITHUB_WEBHOOK_SECRET in .env}
       # Reached over the Compose network locally; over the public internet on
       # Render, which is why day 6 gives this call a bearer token.
       AI_SERVICE_URL: http://ai:8000
     ports:
       - '3000:3000'
     depends_on:
+      # Waiting on a healthy ai service also means the migrations have run.
       ai:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
     healthcheck:
       # busybox wget, which node:alpine already ships.

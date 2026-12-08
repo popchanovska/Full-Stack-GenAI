@@ -46,6 +46,7 @@ GitHub OAuth lets a human approve before anything is posted.
 | Hosting | both services as containers on Render free; dashboard static on Vercel | keeps Docker parity; free instances are 512 MB / 0.1 CPU |
 | Migrations | plain SQL applied under `pg_advisory_lock` | Render free has no shell, so startup must be safe to repeat |
 | Triage state | on `triage_runs`, not `issues` | an issue can be re-triaged; GitHub state is not workflow state |
+| Webhook ordering | issue upsert guarded on `EXCLUDED.github_updated_at >= issues.github_updated_at` | deliveries are not ordered, so a retried `opened` must not overwrite the `edited` that followed it |
 
 ## Commands
 
