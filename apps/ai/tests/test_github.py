@@ -106,10 +106,12 @@ class TestFetchDocument:
 def issue_json(number: int, **overrides: object) -> dict[str, object]:
     return {
         "number": number,
+        "node_id": f"I_node{number}",
         "title": f"Issue {number}",
         "body": "body text",
         "labels": [{"name": "question"}],
         "state": "closed",
+        "created_at": "2026-11-01T00:00:00Z",
         "updated_at": "2026-12-01T00:00:00Z",
         **overrides,
     }

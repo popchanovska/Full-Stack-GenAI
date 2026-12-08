@@ -62,10 +62,12 @@ class Document:
 @dataclass(frozen=True)
 class Issue:
     number: int
+    node_id: str
     title: str
     body: str
     labels: tuple[str, ...]
     state: str
+    created_at: str
     updated_at: str
 
 
@@ -87,11 +89,13 @@ def _to_issue(item: dict[str, Any]) -> Issue:
 
     return Issue(
         number=int(item["number"]),
+        node_id=str(item.get("node_id") or ""),
         title=item.get("title") or "",
         # A body-less issue comes back as null, not "".
         body=item.get("body") or "",
         labels=tuple(label["name"] for label in labels if isinstance(label, dict)),
         state=item.get("state") or "open",
+        created_at=item.get("created_at") or "",
         updated_at=item.get("updated_at") or "",
     )
 
