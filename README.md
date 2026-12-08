@@ -96,6 +96,7 @@ response turns 204.
 | 204 | replayed delivery, an unhandled action, an event we do not subscribe to, or a payload older than what we hold |
 | 400 | signature valid, payload unusable |
 | 401 | signature missing or wrong — nothing is written |
+| 413 | body over 1 MB — rejected by the body parser, so the signature is never checked and nothing is written |
 | 500 | our failure; the only response that asks GitHub to retry |
 
 ## Ingesting the corpus
