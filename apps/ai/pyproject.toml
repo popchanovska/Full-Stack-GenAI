@@ -39,9 +39,10 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-# Integration tests need a live Postgres, so they are opt-in. Run them with
-# `pytest -m integration` and TRIAGEBOT_TEST_DATABASE_URL set.
-addopts = "-m 'not integration'"
+# Tests needing a live Postgres or a downloaded model are opt-in, so the
+# default run stays fast and offline. CI runs them in the integration job.
+addopts = "-m 'not integration and not model'"
 markers = [
     "integration: needs a live Postgres (set TRIAGEBOT_TEST_DATABASE_URL)",
+    "model: downloads and runs the real embedding model (~67 MB, once)",
 ]
