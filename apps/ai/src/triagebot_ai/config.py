@@ -31,6 +31,17 @@ class Settings(BaseSettings):
     # column, so changing these means a new migration and a full re-ingest.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384
+    # fastembed downloads the ONNX model here once. Gitignored. On Render the
+    # filesystem is ephemeral, so day 10 bakes the model into the image rather
+    # than paying the download on every cold start.
+    embedding_cache_dir: Path = _REPO_ROOT / ".cache" / "fastembed"
+
+    # ---- Corpus ingestion ----
+    corpus_repo: str = "fastapi/fastapi"
+    corpus_docs_prefix: str = "docs/en/docs/"
+    corpus_max_issues: int = 300
+    # Optional: raises GitHub's unauthenticated 60 requests/hour to 5000.
+    github_token: str | None = None
 
 
 @lru_cache

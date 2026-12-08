@@ -98,6 +98,51 @@ response turns 204.
 | 401 | signature missing or wrong — nothing is written |
 | 500 | our failure; the only response that asks GitHub to retry |
 
+## Ingesting the corpus
+
+Retrieval needs a corpus. `fastapi/fastapi` is read over the public API —
+read-only, no installation, no credentials — chunked, embedded locally and
+written into `pgvector`.
+
+```bash
+cd apps/ai && uv run python -m triagebot_ai.ingest
+```
+
+That takes several minutes: a few hundred documents and 300 issues, embedded
+on the CPU. A quick smoke run instead:
+
+```bash
+cd apps/ai && uv run python -m triagebot_ai.ingest --max-docs 15 --max-issues 25
+```
+
+Useful flags: `--repo owner/name`, `--docs-prefix`, `--max-docs`,
+`--max-issues`, `--skip-docs`, `--skip-issues`.
+
+It is a command rather than an endpoint because Render's free tier has no
+cron and no background workers, and because embedding thousands of chunks on
+a 0.1 CPU instance is not something to do inside an HTTP request.
+
+Re-running is safe and cheap. Every write is an upsert keyed on
+`(repository, source_type, source_ref, chunk_index)`, each source commits on
+its own, and a source that shrank has its leftover chunks deleted rather than
+left behind.
+
+### Notes
+
+- The first run downloads the ONNX model (~67 MB) into `.cache/fastembed`.
+- Embedding runs in batches of 8. That is measured, not arbitrary: peak RSS
+  is 315 MB at batch 8 against 536 MB at fastembed's default of 32, and a
+  Render free instance has 512 MB.
+- **A full issue ingest needs `GITHUB_TOKEN`.** Documents are cheap: one call
+  for the file tree, then contents from `raw.githubusercontent.com`, which is
+  off the API budget entirely. Issues are not. GitHub's issues endpoint
+  returns pull requests as well, and in `fastapi/fastapi` roughly 96% of
+  recent items are PRs — measured: six pages of 100 yielded 25 issues. So
+  `--max-issues 300` costs about 75 requests, against an unauthenticated
+  ceiling of 60 an hour. Put a classic token with **no scopes** (public data
+  needs none) in `.env` as `GITHUB_TOKEN` to raise it to 5000, or keep
+  `--max-issues` under about 100.
+
 ## Tests
 
 ```bash
@@ -118,6 +163,13 @@ The gateway's webhook integration tests skip on the same variable:
 
 ```bash
 TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot npm run test -w apps/gateway
+```
+
+Tests marked `model` download the embedding model and are skipped by default
+too. To run everything the AI service has:
+
+```bash
+cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot uv run pytest -m 'integration or model'
 ```
 
 ## Repository layout

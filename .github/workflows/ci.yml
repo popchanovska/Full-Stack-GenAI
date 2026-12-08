@@ -85,10 +85,11 @@ jobs:
       - run: pip install uv==0.11.6
       - run: uv sync --frozen
         working-directory: apps/ai
-      # Applies the real migrations to a real Postgres and asserts the schema:
-      # pgvector installed, the five tables present, chunks.embedding is
-      # vector(384), the index is HNSW, and a second run changes nothing.
-      - run: uv run pytest -m integration
+      # Applies the real migrations to a real Postgres and asserts the schema,
+      # then exercises ingestion against it. `model` downloads the 67 MB ONNX
+      # build once and checks what bge-small actually produces — 384
+      # dimensions and unit norm — which no stub could tell us.
+      - run: uv run pytest -m 'integration or model'
         working-directory: apps/ai
       - uses: actions/setup-node@v4
         with:
