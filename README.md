@@ -53,7 +53,7 @@ Settings → Developer settings → GitHub Apps → New GitHub App.
 | Setting | Value |
 |---|---|
 | Webhook URL | your smee channel (see below) |
-| Webhook secret | `openssl rand -hex 32`, also in `.env` as `GITHUB_WEBHOOK_SECRET` |
+| Webhook secret | `openssl rand -hex 32`, also in `.env` as `TRIAGEBOT_GITHUB_WEBHOOK_SECRET` |
 | Repository permissions | Issues *read and write*, Contents *read*, Metadata *read* |
 | Subscribe to events | Issues |
 | Installation | Only on this account, only the demo repository |
@@ -76,7 +76,7 @@ The endpoint only trusts the signature, so a signed `curl` is a complete test:
 
 ```bash
 BODY='{"action":"opened","issue":{"number":1,"node_id":"I_1","title":"test","body":null,"user":{"login":"octocat"},"state":"open","labels":[],"created_at":"2026-12-03T10:00:00Z","updated_at":"2026-12-03T10:00:00Z"},"repository":{"name":"triagebot-demo","owner":{"login":"popchanovska"}},"installation":{"id":1}}'
-SIGNATURE="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$GITHUB_WEBHOOK_SECRET" | awk '{print $2}')"
+SIGNATURE="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$TRIAGEBOT_GITHUB_WEBHOOK_SECRET" | awk '{print $2}')"
 curl -i -X POST localhost:3000/webhooks/github \
   -H 'content-type: application/json' \
   -H 'x-github-event: issues' \
@@ -96,6 +96,7 @@ response turns 204.
 | 204 | replayed delivery, an unhandled action, an event we do not subscribe to, or a payload older than what we hold |
 | 400 | signature valid, payload unusable |
 | 401 | signature missing or wrong — nothing is written |
+| 413 | body over 1 MB — rejected by the body parser, so the signature is never checked and nothing is written |
 | 500 | our failure; the only response that asks GitHub to retry |
 
 ## Ingesting the corpus
@@ -133,14 +134,14 @@ left behind.
 - Embedding runs in batches of 8. That is measured, not arbitrary: peak RSS
   is 315 MB at batch 8 against 536 MB at fastembed's default of 32, and a
   Render free instance has 512 MB.
-- **A full issue ingest needs `GITHUB_TOKEN`.** Documents are cheap: one call
+- **A full issue ingest needs `TRIAGEBOT_GITHUB_TOKEN`.** Documents are cheap: one call
   for the file tree, then contents from `raw.githubusercontent.com`, which is
   off the API budget entirely. Issues are not. GitHub's issues endpoint
   returns pull requests as well, and in `fastapi/fastapi` roughly 96% of
   recent items are PRs — measured: six pages of 100 yielded 25 issues. So
   `--max-issues 300` costs about 75 requests, against an unauthenticated
   ceiling of 60 an hour. Put a classic token with **no scopes** (public data
-  needs none) in `.env` as `GITHUB_TOKEN` to raise it to 5000, or keep
+  needs none) in `.env` as `TRIAGEBOT_GITHUB_TOKEN` to raise it to 5000, or keep
   `--max-issues` under about 100.
 
 ## Tests
@@ -153,23 +154,26 @@ npm ci && npm run lint && npm run typecheck && npm test
 cd apps/ai && uv sync && uv run pytest
 ```
 
-Integration tests that need a live database are skipped by default. To run them:
+Integration tests that need a live database are skipped by default. They
+TRUNCATE every table between cases, so they refuse to run against a database
+whose name does not end in `_test`; `triagebot_test` is created for you on the
+first run. To run them:
 
 ```bash
-cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot uv run pytest -m integration
+cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot_test uv run pytest -m integration
 ```
 
 The gateway's webhook integration tests skip on the same variable:
 
 ```bash
-TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot npm run test -w apps/gateway
+TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot_test npm run test -w apps/gateway
 ```
 
 Tests marked `model` download the embedding model and are skipped by default
 too. To run everything the AI service has:
 
 ```bash
-cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot uv run pytest -m 'integration or model'
+cd apps/ai && TRIAGEBOT_TEST_DATABASE_URL=postgresql://triagebot:triagebot@localhost:5433/triagebot_test uv run pytest -m 'integration or model'
 ```
 
 ## Repository layout

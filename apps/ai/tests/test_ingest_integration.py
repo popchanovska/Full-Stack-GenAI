@@ -62,12 +62,18 @@ class FakeReader:
         return self._issues[:limit]
 
 
-def issue(number: int, title: str = "Title", body: str = "Body text.") -> Issue:
+def issue(
+    number: int,
+    title: str = "Title",
+    body: str = "Body text.",
+    author: str | None = "octocat",
+) -> Issue:
     return Issue(
         number=number,
         node_id=f"I_node{number}",
         title=title,
         body=body,
+        author=author,
         labels=("question", "duplicate"),
         state="closed",
         created_at="2026-11-01T00:00:00Z",
@@ -187,6 +193,46 @@ class TestUpsertIssue:
         with conn.cursor() as cur:
             cur.execute("SELECT count(*), max(title) FROM issues")
             assert cur.fetchone() == (1, "After")
+
+    def test_stores_the_author(self, conn, repository_id: int) -> None:  # noqa: ANN001
+        upsert_issue(conn, repository_id, issue(42, author="tiangolo"))
+        conn.commit()
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT author FROM issues")
+            assert cur.fetchone() == ("tiangolo",)
+
+    def test_an_absent_author_does_not_blank_a_stored_one(
+        self,
+        conn,  # noqa: ANN001
+        repository_id: int,
+    ) -> None:
+        """The reason the upsert uses COALESCE rather than a plain overwrite.
+
+        The webhook payload always names a user; the list endpoint reports null
+        for a deleted account. Letting an ingest overwrite with null would
+        quietly lose what the webhook had already recorded.
+        """
+        upsert_issue(conn, repository_id, issue(42, author="octocat"))
+        upsert_issue(conn, repository_id, issue(42, author=None))
+        conn.commit()
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT author FROM issues")
+            assert cur.fetchone() == ("octocat",)
+
+    def test_an_author_still_arrives_when_there_was_none(
+        self,
+        conn,  # noqa: ANN001
+        repository_id: int,
+    ) -> None:
+        upsert_issue(conn, repository_id, issue(42, author=None))
+        upsert_issue(conn, repository_id, issue(42, author="octocat"))
+        conn.commit()
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT author FROM issues")
+            assert cur.fetchone() == ("octocat",)
 
 
 class TestIngestDocuments:

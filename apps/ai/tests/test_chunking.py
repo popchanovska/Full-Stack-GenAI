@@ -6,6 +6,7 @@ import pytest
 
 from triagebot_ai.chunking import (
     DEFAULT_MAX_CHARS,
+    _split_sections,
     chunk_issue,
     chunk_markdown,
 )
@@ -65,6 +66,72 @@ class TestSections:
         chunks = chunk_markdown(DOC)
 
         assert [chunk.index for chunk in chunks] == list(range(len(chunks)))
+
+
+class TestFencedCode:
+    """A `#` inside a code block is a comment, not a heading."""
+
+    doc = """\
+## Real Heading
+
+Some prose.
+
+```python
+# Create an app
+app = FastAPI()
+```
+
+More prose belonging to Real Heading.
+"""
+
+    def test_a_code_comment_does_not_start_a_section(self) -> None:
+        sections = _split_sections(self.doc)
+
+        assert [section.heading for section in sections] == ["## Real Heading"]
+
+    def test_the_section_keeps_everything_after_the_code_block(self) -> None:
+        (section,) = _split_sections(self.doc)
+
+        assert "More prose belonging to Real Heading." in section.body
+
+    def test_tilde_fences_count_too(self) -> None:
+        doc = "## Heading\n\n~~~python\n# a comment\n~~~\n\nAfter.\n"
+
+        assert [section.heading for section in _split_sections(doc)] == ["## Heading"]
+
+    def test_an_indented_fence_counts(self) -> None:
+        doc = "## Heading\n\n   ```py\n   # a comment\n   ```\n\nAfter.\n"
+
+        assert [section.heading for section in _split_sections(doc)] == ["## Heading"]
+
+    def test_a_longer_run_closes_the_fence(self) -> None:
+        # CommonMark: the closing run may be longer than the opening one.
+        doc = "## A\n\n```\n# not a heading\n````\n\n## B\n\nBody.\n"
+
+        assert [section.heading for section in _split_sections(doc)] == ["## A", "## B"]
+
+    def test_a_shorter_run_does_not_close_it(self) -> None:
+        doc = "## A\n\n````\n# not a heading\n```\n# still not a heading\n````\n\n## B\n"
+
+        assert [section.heading for section in _split_sections(doc)] == ["## A", "## B"]
+
+    def test_a_fence_with_an_info_string_does_not_close_one(self) -> None:
+        doc = "## A\n\n```python\n# inside\n```python\n# also inside\n```\n\n## B\n"
+
+        assert [section.heading for section in _split_sections(doc)] == ["## A", "## B"]
+
+    def test_headings_after_a_code_block_still_split(self) -> None:
+        doc = "## A\n\n```\ncode\n```\n\n## B\n\nBody.\n"
+
+        assert [section.heading for section in _split_sections(doc)] == ["## A", "## B"]
+
+    def test_an_unclosed_fence_swallows_the_rest(self) -> None:
+        # Correct, if unfortunate: in a document whose fence is never closed,
+        # everything after it really is inside the block as far as any parser
+        # can tell.
+        doc = "## A\n\n```\n# looks like a heading\n\n## B\n"
+
+        assert [section.heading for section in _split_sections(doc)] == ["## A"]
 
 
 class TestSizeCeiling:

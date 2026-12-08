@@ -110,6 +110,7 @@ def issue_json(number: int, **overrides: object) -> dict[str, object]:
         "title": f"Issue {number}",
         "body": "body text",
         "labels": [{"name": "question"}],
+        "user": {"login": "octocat"},
         "state": "closed",
         "created_at": "2026-11-01T00:00:00Z",
         "updated_at": "2026-12-01T00:00:00Z",
@@ -173,6 +174,18 @@ class TestListIssues:
         reader = reader_for(lambda _: httpx.Response(200, json=[issue_json(1, body=None)]))
 
         assert reader.list_issues(REPO, limit=1)[0].body == ""
+
+    def test_reads_the_author_from_the_user_object(self) -> None:
+        reader = reader_for(lambda _: httpx.Response(200, json=[issue_json(1)]))
+
+        assert reader.list_issues(REPO, limit=1)[0].author == "octocat"
+
+    def test_has_no_author_when_github_reports_none(self) -> None:
+        # A deleted account comes back as a null user. The webhook path stores
+        # null for the same case, and the column is nullable to allow it.
+        reader = reader_for(lambda _: httpx.Response(200, json=[issue_json(1, user=None)]))
+
+        assert reader.list_issues(REPO, limit=1)[0].author is None
 
     def test_keeps_labels_as_names(self) -> None:
         payload = [issue_json(1, labels=[{"name": "bug"}, {"name": "duplicate"}])]

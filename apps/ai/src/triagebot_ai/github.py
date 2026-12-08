@@ -7,7 +7,7 @@ Rate limits are the thing to know. Unauthenticated REST allows 60 requests an
 hour per IP, which sounds tight until you notice where the requests go: one
 call for the default branch, one for the whole file tree, a handful for issue
 pages, and file contents from raw.githubusercontent.com, which is a CDN and
-not on that budget. A full ingest costs about ten. GITHUB_TOKEN raises the
+not on that budget. A full ingest costs about ten. TRIAGEBOT_GITHUB_TOKEN raises the
 ceiling to 5000 for anyone iterating.
 """
 
@@ -65,6 +65,9 @@ class Issue:
     node_id: str
     title: str
     body: str
+    # None where GitHub has no user to report: a deleted account comes back as
+    # a null `user`, and the column is nullable for exactly that reason.
+    author: str | None
     labels: tuple[str, ...]
     state: str
     created_at: str
@@ -93,6 +96,7 @@ def _to_issue(item: dict[str, Any]) -> Issue:
         title=item.get("title") or "",
         # A body-less issue comes back as null, not "".
         body=item.get("body") or "",
+        author=(item.get("user") or {}).get("login"),
         labels=tuple(label["name"] for label in labels if isinstance(label, dict)),
         state=item.get("state") or "open",
         created_at=item.get("created_at") or "",
@@ -111,8 +115,9 @@ class GitHubReader:
 
         if response.status_code == 403 and response.headers.get("x-ratelimit-remaining") == "0":
             raise RateLimited(
-                "GitHub's hourly request budget is spent. Set GITHUB_TOKEN in .env to raise "
-                "it from 60 to 5000, or wait for the window to reset."
+                "GitHub's hourly request budget is spent. Set "
+                "TRIAGEBOT_GITHUB_TOKEN in .env to raise it from 60 to 5000, "
+                "or wait for the window to reset."
             )
 
         response.raise_for_status()

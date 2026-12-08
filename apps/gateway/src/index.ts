@@ -1,11 +1,12 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createPool } from './db.js';
+import { envFilePath } from './envFile.js';
 
 // Local dev reads the repository-root .env. In Docker and on Render the
 // environment is already populated, so a missing file is not an error.
 try {
-  process.loadEnvFile(new URL('../../../.env', import.meta.url).pathname);
+  process.loadEnvFile(envFilePath(import.meta.url));
 } catch {
   // No .env here; the environment comes from the container or the platform.
 }

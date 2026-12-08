@@ -1,6 +1,7 @@
 import express, { type Express, type Request, type Response } from 'express';
 
 import type { Database } from './db.js';
+import { errorHandler } from './errors.js';
 import { createWebhookRouter } from './github/webhook.js';
 
 export interface AppDeps {
@@ -29,6 +30,9 @@ export function createApp({ db, githubWebhookSecret }: AppDeps): Express {
   app.get('/healthz', (_req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'gateway' });
   });
+
+  // Last, so it sees what the routes and the body parsers above it throw.
+  app.use(errorHandler);
 
   return app;
 }

@@ -31,8 +31,17 @@ DEFAULT_OVERLAP_CHARS = 120
 # The smallest window we will shrink to when a heading is unusually long.
 MIN_BODY_CHARS = 200
 
-_HEADING = re.compile(r"^#{1,6}[ \t]+\S.*$", re.MULTILINE)
-_PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n")
+# A heading, matched one line at a time rather than with re.MULTILINE over the
+# whole document. The document-wide version could not tell a heading from a
+# `# comment` on the first line of a fenced Python block, and the FastAPI docs
+# are full of those: it split the section there, truncated the real body, and
+# then prefixed every window of the rest with a code comment as if it were the
+# heading that gave them context.
+_HEADING_LINE = re.compile(r"^#{1,6}[ \t]+\S")
+
+# An opening or closing code fence: up to three spaces of indent, then at least
+# three backticks or tildes, then an optional info string.
+_FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*(\S*)")
 
 
 @dataclass(frozen=True)
@@ -48,21 +57,47 @@ class _Section:
 
 
 def _split_sections(text: str) -> list[_Section]:
-    matches = list(_HEADING.finditer(text))
+    """Splits on headings, ignoring anything inside a fenced code block.
 
-    if not matches:
-        stripped = text.strip()
-        return [_Section("", stripped)] if stripped else []
-
+    CommonMark closes a fence with the same character, at least as long as the
+    opening run, and no info string. Tracking that is the whole reason this
+    walks lines instead of running one regex over the document.
+    """
     sections: list[_Section] = []
-    preamble = text[: matches[0].start()].strip()
+    heading = ""
+    body: list[str] = []
+    fence_char = ""
+    fence_length = 0
 
-    if preamble:
-        sections.append(_Section("", preamble))
+    def flush() -> None:
+        joined = "\n".join(body).strip()
 
-    for position, match in enumerate(matches):
-        end = matches[position + 1].start() if position + 1 < len(matches) else len(text)
-        sections.append(_Section(match.group(0).strip(), text[match.end() : end].strip()))
+        if heading or joined:
+            sections.append(_Section(heading, joined))
+
+    for line in text.split("\n"):
+        fence = _FENCE_LINE.match(line)
+
+        if fence:
+            marker, info = fence.group(1), fence.group(2)
+
+            if not fence_char:
+                fence_char, fence_length = marker[0], len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_length and not info:
+                fence_char, fence_length = "", 0
+
+            body.append(line)
+            continue
+
+        if not fence_char and _HEADING_LINE.match(line):
+            flush()
+            heading = line.strip()
+            body = []
+            continue
+
+        body.append(line)
+
+    flush()
 
     return sections
 
@@ -100,15 +135,66 @@ def _tail(text: str, overlap_chars: int) -> str:
     return tail[space + 1 :].strip() if space != -1 else tail.strip()
 
 
-def _windows(body: str, max_chars: int, overlap_chars: int) -> list[str]:
-    paragraphs = [piece.strip() for piece in _PARAGRAPH_BREAK.split(body) if piece.strip()]
+def _blocks(body: str) -> list[str]:
+    """Paragraphs, with each fenced code block kept whole.
 
+    Splitting on blank lines alone would cut a code block in half whenever it
+    contains one, and the halves land in different chunks with the fence
+    unclosed. Retrieval then returns something that reads as broken code.
+    """
+    blocks: list[str] = []
+    current: list[str] = []
+    fence_char = ""
+    fence_length = 0
+
+    def flush() -> None:
+        text = "\n".join(current).strip()
+
+        if text:
+            blocks.append(text)
+
+    for line in body.split("\n"):
+        fence = _FENCE_LINE.match(line)
+
+        if fence:
+            marker, info = fence.group(1), fence.group(2)
+
+            if not fence_char:
+                flush()
+                current = [line]
+                fence_char, fence_length = marker[0], len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_length and not info:
+                current.append(line)
+                flush()
+                current = []
+                fence_char, fence_length = "", 0
+            else:
+                current.append(line)
+
+            continue
+
+        if not fence_char and not line.strip():
+            flush()
+            current = []
+            continue
+
+        current.append(line)
+
+    flush()
+
+    return blocks
+
+
+def _windows(body: str, max_chars: int, overlap_chars: int) -> list[str]:
     pieces: list[str] = []
-    for paragraph in paragraphs:
-        if len(paragraph) > max_chars:
-            pieces.extend(_hard_split(paragraph, max_chars))
+
+    for block in _blocks(body):
+        if len(block) > max_chars:
+            # A code block larger than the whole budget has to be cut
+            # somewhere; nothing else fits.
+            pieces.extend(_hard_split(block, max_chars))
         else:
-            pieces.append(paragraph)
+            pieces.append(block)
 
     windows: list[str] = []
     current = ""

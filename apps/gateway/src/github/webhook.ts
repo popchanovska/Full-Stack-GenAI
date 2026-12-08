@@ -12,6 +12,7 @@
 import express, { type Request, type Response, type Router } from 'express';
 
 import type { Database, PooledClient } from '../db.js';
+import { log } from '../log.js';
 import { HANDLED_ACTIONS, issuesEventSchema } from './events.js';
 import { SIGNATURE_HEADER, verifySignature } from './signature.js';
 import {
@@ -34,12 +35,6 @@ const MAX_ERROR_LENGTH = 500;
 export interface WebhookDeps {
   db: Database;
   secret: string;
-}
-
-function log(fields: Record<string, unknown>): void {
-  // Never the body, never the signature. The body is untrusted text and logs
-  // get shipped somewhere eventually.
-  console.log(JSON.stringify({ level: 'info', ...fields }));
 }
 
 export function createWebhookRouter({ db, secret }: WebhookDeps): Router {
