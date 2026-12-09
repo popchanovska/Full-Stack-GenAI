@@ -134,15 +134,22 @@ left behind.
 - Embedding runs in batches of 8. That is measured, not arbitrary: peak RSS
   is 315 MB at batch 8 against 536 MB at fastembed's default of 32, and a
   Render free instance has 512 MB.
-- **A full issue ingest needs `TRIAGEBOT_GITHUB_TOKEN`.** Documents are cheap: one call
-  for the file tree, then contents from `raw.githubusercontent.com`, which is
-  off the API budget entirely. Issues are not. GitHub's issues endpoint
-  returns pull requests as well, and in `fastapi/fastapi` roughly 96% of
-  recent items are PRs — measured: six pages of 100 yielded 25 issues. So
-  `--max-issues 300` costs about 75 requests, against an unauthenticated
-  ceiling of 60 an hour. Put a classic token with **no scopes** (public data
-  needs none) in `.env` as `TRIAGEBOT_GITHUB_TOKEN` to raise it to 5000, or keep
-  `--max-issues` under about 100.
+- **An ingest costs about five requests, and needs no token.** Documents are
+  cheap: one call for the file tree, then contents from
+  `raw.githubusercontent.com`, which is off the API budget entirely. Issues
+  come from the search endpoint, one request per hundred.
+- **Issues deliberately do not come from `/repos/{owner}/{repo}/issues`.** That
+  endpoint mixes pull requests in with issues and cannot exclude them, and in
+  `fastapi/fastapi` roughly 96% of recent items are PRs — measured: six pages
+  of 100 yielded 25 issues. Worse, REST pagination stops at 1000 items, so
+  filtering client-side tops out around 40 real issues no matter how long you
+  wait. The search endpoint's `is:issue` filters server-side, so every
+  returned item counts: 100 issues in one request.
+- **Two separate budgets.** Core REST allows 60 requests an hour
+  unauthenticated; search allows 10 a minute. A token
+  (`TRIAGEBOT_GITHUB_TOKEN`, **no scopes needed** — the corpus is public)
+  raises them to 5000 an hour and 30 a minute, which only matters if you are
+  re-ingesting repeatedly.
 
 ## Tests
 
