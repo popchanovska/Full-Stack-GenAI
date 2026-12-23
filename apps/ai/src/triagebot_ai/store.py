@@ -67,6 +67,23 @@ def upsert_repository(conn: Connection, owner: str, name: str) -> int:
     return int(row[0])
 
 
+def find_repository(conn: Connection, owner: str, name: str) -> int | None:
+    """Returns the repository id, or None if it has never been ingested.
+
+    Separate from upsert_repository because searching must not create
+    anything: a typo in --repo should report an empty corpus, not quietly
+    register a new repository and return no results.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id FROM repositories WHERE owner = %s AND name = %s",
+            (owner, name),
+        )
+        row = cur.fetchone()
+
+    return None if row is None else int(row[0])
+
+
 def upsert_issue(conn: Connection, repository_id: int, issue: Issue) -> None:
     with conn.cursor() as cur:
         cur.execute(
@@ -155,6 +172,34 @@ def replace_chunks(
         )
 
     return len(rows)
+
+
+def count_source_chunks(
+    conn: Connection,
+    repository_id: int,
+    source_type: str,
+    source_ref: str,
+) -> int:
+    """How many chunks one source has stored right now.
+
+    Narrower than count_chunks because dropping a source from the ingest needs
+    to report what it removed, and "nothing stored" has to be told apart from
+    "cleared something".
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT count(*)
+              FROM chunks
+             WHERE repository_id = %s
+               AND source_type = %s
+               AND source_ref = %s
+            """,
+            (repository_id, source_type, source_ref),
+        )
+        row = cur.fetchone()
+
+    return int(row[0]) if row else 0
 
 
 def count_chunks(conn: Connection, repository_id: int, source_type: str | None = None) -> int:

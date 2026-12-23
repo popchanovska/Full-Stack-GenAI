@@ -42,6 +42,7 @@ GitHub OAuth lets a human approve before anything is posted.
 |---|---|---|
 | Embeddings | local ONNX `BAAI/bge-small-en-v1.5`, int8, `vector(384)` | no API quota during repeated ingestion; a pinned model keeps eval numbers reproducible |
 | Corpus repo | `fastapi/fastapi`, read-only over REST | flat label taxonomy; its `duplicate` label gives duplicate-detection ground truth |
+| Corpus documents | every `docs/en/docs/**.md` except `release-notes.md` | the changelog alone was 1596 of 3199 chunks, half the corpus, and quotes every merged PR, so it reads like an issue and crowds real documentation out of every issue-shaped query; excluding it lifts R@1 from 0.139 to 0.229 — `docs/retrieval.md` |
 | Demo repo | a repo the owner admins | a GitHub App cannot be installed on someone else's repo |
 | Hosting | both services as containers on Render free; dashboard static on Vercel | keeps Docker parity; free instances are 512 MB / 0.1 CPU |
 | Migrations | plain SQL applied under `pg_advisory_lock` | Render free has no shell, so startup must be safe to repeat |

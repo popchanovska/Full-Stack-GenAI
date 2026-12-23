@@ -15,14 +15,17 @@ import psycopg
 import pytest
 
 from triagebot_ai.github import Document, Issue, RepoRef
-from triagebot_ai.ingest import ingest_documents, ingest_issues
+from triagebot_ai.ingest import EXCLUDED_DOCS, ingest_documents, ingest_issues
 from triagebot_ai.store import (
     ChunkRow,
     count_chunks,
+    count_source_chunks,
     replace_chunks,
     upsert_issue,
     upsert_repository,
 )
+
+CHANGELOG = "docs/en/docs/release-notes.md"
 
 DATABASE_URL = os.environ.get("TRIAGEBOT_TEST_DATABASE_URL", "")
 
@@ -269,6 +272,117 @@ class TestIngestDocuments:
 
     def test_honours_the_document_limit(self, conn, repository_id: int) -> None:  # noqa: ANN001
         reader = FakeReader({f"docs/en/docs/{n}.md": f"# {n}\n\nBody.\n" for n in range(10)}, [])
+
+        stats = ingest_documents(
+            conn,
+            reader,  # type: ignore[arg-type]
+            StubEmbedder(),  # type: ignore[arg-type]
+            REPO,
+            repository_id,
+            ref="master",
+            prefix="docs/en/docs/",
+            limit=3,
+        )
+
+        assert stats.sources == 3
+
+
+class TestExcludedDocuments:
+    """The changelog is left out of the corpus. See docs/retrieval.md."""
+
+    def test_the_changelog_is_the_excluded_document(self) -> None:
+        assert CHANGELOG in EXCLUDED_DOCS
+
+    def test_it_is_not_ingested(self, conn, repository_id: int) -> None:  # noqa: ANN001
+        reader = FakeReader(
+            {
+                CHANGELOG: "# Release Notes\n\n## 0.1.0\n\nFixed a thing.\n",
+                "docs/en/docs/index.md": "# Index\n\nHello.\n",
+            },
+            [],
+        )
+
+        stats = ingest_documents(
+            conn,
+            reader,  # type: ignore[arg-type]
+            StubEmbedder(),  # type: ignore[arg-type]
+            REPO,
+            repository_id,
+            ref="master",
+            prefix="docs/en/docs/",
+            limit=None,
+        )
+
+        assert stats.sources == 1
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT DISTINCT source_ref FROM chunks")
+            assert [row[0] for row in cur.fetchall()] == ["docs/en/docs/index.md"]
+
+    def test_chunks_an_earlier_ingest_stored_for_it_are_cleared(
+        self,
+        conn,  # noqa: ANN001
+        repository_id: int,
+    ) -> None:
+        """The case that makes the exclusion worth anything.
+
+        replace_chunks only prunes within a source, so without clearing, a
+        database ingested before the exclusion existed would keep answering
+        queries from the changelog forever.
+        """
+        replace_chunks(conn, repository_id, "doc", CHANGELOG, rows(4))
+        conn.commit()
+        assert count_source_chunks(conn, repository_id, "doc", CHANGELOG) == 4
+
+        ingest_documents(
+            conn,
+            FakeReader({"docs/en/docs/index.md": "# Index\n\nHello.\n"}, []),  # type: ignore[arg-type]
+            StubEmbedder(),  # type: ignore[arg-type]
+            REPO,
+            repository_id,
+            ref="master",
+            prefix="docs/en/docs/",
+            limit=None,
+        )
+
+        assert count_source_chunks(conn, repository_id, "doc", CHANGELOG) == 0
+
+    def test_clearing_leaves_other_documents_alone(self, conn, repository_id: int) -> None:  # noqa: ANN001
+        replace_chunks(conn, repository_id, "doc", CHANGELOG, rows(4))
+        replace_chunks(conn, repository_id, "doc", "docs/en/docs/kept.md", rows(3))
+        conn.commit()
+
+        ingest_documents(
+            conn,
+            FakeReader({}, []),  # type: ignore[arg-type]
+            StubEmbedder(),  # type: ignore[arg-type]
+            REPO,
+            repository_id,
+            ref="master",
+            prefix="docs/en/docs/",
+            limit=None,
+        )
+
+        assert count_source_chunks(conn, repository_id, "doc", "docs/en/docs/kept.md") == 3
+
+    def test_the_limit_counts_only_documents_that_are_kept(
+        self,
+        conn,  # noqa: ANN001
+        repository_id: int,
+    ) -> None:
+        # Excluding after the limit would spend one of the three on a document
+        # that is then thrown away. The names sort after release-notes.md so
+        # that the changelog falls inside the limit — with names before it the
+        # two orderings give the same answer and the test proves nothing.
+        reader = FakeReader(
+            {
+                CHANGELOG: "# Release Notes\n\nFixed a thing.\n",
+                "docs/en/docs/s.md": "# S\n\nBody.\n",
+                "docs/en/docs/t.md": "# T\n\nBody.\n",
+                "docs/en/docs/u.md": "# U\n\nBody.\n",
+            },
+            [],
+        )
 
         stats = ingest_documents(
             conn,

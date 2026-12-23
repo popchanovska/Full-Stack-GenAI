@@ -3,12 +3,21 @@
 The AI service holds no GitHub write credentials by design: it proposes, and
 the gateway writes. This client only ever issues GETs.
 
-Rate limits are the thing to know. Unauthenticated REST allows 60 requests an
-hour per IP, which sounds tight until you notice where the requests go: one
-call for the default branch, one for the whole file tree, a handful for issue
-pages, and file contents from raw.githubusercontent.com, which is a CDN and
-not on that budget. A full ingest costs about ten. TRIAGEBOT_GITHUB_TOKEN raises the
-ceiling to 5000 for anyone iterating.
+Rate limits are the thing to know, and there are two separate budgets.
+Unauthenticated REST allows 60 requests an hour per IP; search allows 10 a
+minute. Neither is the real constraint, because of where the requests go: one
+call for the default branch, one for the whole file tree, one search call per
+hundred issues, and file contents from raw.githubusercontent.com, which is a
+CDN and off the budget entirely. A full ingest costs about five.
+TRIAGEBOT_GITHUB_TOKEN raises the ceilings to 5000 an hour and 30 a minute.
+
+Issues come from the search endpoint rather than /repos/{owner}/{repo}/issues,
+which looks like the obvious choice and is a trap. That endpoint returns pull
+requests mixed in with issues and offers no way to exclude them, and in
+fastapi/fastapi roughly 96% of recent items are PRs. Worse, REST pagination
+stops at 1000 items, so filtering client-side can never reach past about 40
+real issues however long you are willing to wait. `is:issue` filters
+server-side, which makes every returned item count.
 """
 
 from __future__ import annotations
@@ -27,6 +36,11 @@ RAW_BASE = "https://raw.githubusercontent.com"
 # GitHub rejects requests without a User-Agent. Generic on purpose: it
 # identifies the tool and carries nothing about whoever is running it.
 USER_AGENT = "triagebot-ingest"
+
+# GitHub refuses any page past the thousandth result with a 422, on both the
+# REST list endpoints and search. Checked rather than discovered: an
+# unhandled 422 killed an ingest ten pages in.
+RESULT_CAP = 1000
 
 PER_PAGE = 100
 
@@ -114,6 +128,15 @@ class GitHubReader:
         response = self._client.get(url, params=params or None)
 
         if response.status_code == 403 and response.headers.get("x-ratelimit-remaining") == "0":
+            # Search and core are metered separately, and the advice differs:
+            # one resets within the minute, the other within the hour.
+            if response.headers.get("x-ratelimit-resource") == "search":
+                raise RateLimited(
+                    "GitHub's search budget is spent: 10 requests a minute "
+                    "unauthenticated, 30 with a token. Wait a minute, or set "
+                    "TRIAGEBOT_GITHUB_TOKEN in .env."
+                )
+
             raise RateLimited(
                 "GitHub's hourly request budget is spent. Set "
                 "TRIAGEBOT_GITHUB_TOKEN in .env to raise it from 60 to 5000, "
@@ -157,29 +180,54 @@ class GitHubReader:
     def list_issues(self, repo: RepoRef, *, limit: int, state: str = "all") -> list[Issue]:
         """Most recently updated issues first, pull requests excluded.
 
-        `state=all` on purpose: a duplicate is nearly always a closed issue, so
-        a corpus of open issues alone would be useless for duplicate detection.
+        Uses the search endpoint for the `is:issue` qualifier, which excludes
+        pull requests server-side. See the module docstring for why the
+        obvious endpoint cannot do this job.
+
+        `state="all"` on purpose: a duplicate is nearly always a closed issue,
+        so a corpus of open issues alone would be useless for duplicate
+        detection.
         """
+        qualifiers = [f"repo:{repo}", "is:issue"]
+
+        if state in ("open", "closed"):
+            qualifiers.append(f"is:{state}")
+
         issues: list[Issue] = []
         page = 1
 
         while len(issues) < limit:
+            if page * PER_PAGE > RESULT_CAP:
+                logger.warning(
+                    "stopping at GitHub's %d-result ceiling with %d issues; "
+                    "narrow the query to reach further back",
+                    RESULT_CAP,
+                    len(issues),
+                )
+                break
+
             payload = self._get(
-                f"{API_BASE}/repos/{repo}/issues",
-                state=state,
+                f"{API_BASE}/search/issues",
+                q=" ".join(qualifiers),
                 per_page=PER_PAGE,
                 page=page,
                 sort="updated",
-                direction="desc",
+                order="desc",
             ).json()
 
-            if not payload:
+            if payload.get("incomplete_results"):
+                # Search timed out internally and answered with what it had.
+                logger.warning("GitHub returned incomplete search results for %s", repo)
+
+            items = payload.get("items") or []
+
+            if not items:
                 break
 
-            for item in payload:
-                # GitHub models pull requests as issues and returns them from
-                # this endpoint. Ingesting them would fill a corpus meant for
-                # issue triage with code review chatter.
+            for item in items:
+                # Belt and braces: `is:issue` should have excluded these, but
+                # ingesting code review chatter into an issue-triage corpus is
+                # a bad enough outcome to check twice.
                 if "pull_request" in item:
                     continue
 
@@ -188,7 +236,7 @@ class GitHubReader:
                 if len(issues) == limit:
                     break
 
-            if len(payload) < PER_PAGE:
+            if len(items) < PER_PAGE:
                 break
 
             page += 1

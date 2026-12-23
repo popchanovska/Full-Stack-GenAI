@@ -26,12 +26,31 @@ from .chunking import Chunk, chunk_issue, chunk_markdown
 from .config import get_settings
 from .embeddings import Embedder, get_embedder
 from .github import GitHubReader, RepoRef, build_client
-from .store import ChunkRow, count_chunks, replace_chunks, upsert_issue, upsert_repository
+from .store import (
+    ChunkRow,
+    count_chunks,
+    count_source_chunks,
+    replace_chunks,
+    upsert_issue,
+    upsert_repository,
+)
 
 logger = logging.getLogger(__name__)
 
 # bge-small truncates here, silently. A chunk over the limit loses its tail.
 TOKEN_LIMIT = 512
+
+# Documents left out of the corpus, with the measurement that justifies it.
+#
+# FastAPI's changelog is one file holding 1596 of 3199 document chunks — half
+# the documentation corpus — and it quotes every merged pull request, so it
+# reads like an issue and competes with real documentation for every
+# issue-shaped query. Excluding it lifts R@1 from 0.139 to 0.229 on an
+# otherwise unchanged corpus. See docs/retrieval.md.
+#
+# Paths, not patterns: an exclusion that silently matched more than it was
+# meant to would be invisible in the numbers it changed.
+EXCLUDED_DOCS = frozenset({"docs/en/docs/release-notes.md"})
 
 
 @dataclass
@@ -75,6 +94,35 @@ def _embed_chunks(embedder: Embedder, chunks: Sequence[Chunk], source_ref: str) 
     return rows
 
 
+def _clear_excluded_documents(conn: Connection, repository_id: int) -> int:
+    """Removes chunks an earlier ingest stored for a now-excluded document.
+
+    replace_chunks only prunes within a source, so a document that drops out of
+    the selection keeps every chunk it ever had — still indexed, still
+    answering queries, with nothing left to replace it. Without this, excluding
+    the changelog would only take effect on a database that had never been
+    ingested, which is the opposite of where it matters.
+
+    Deliberately not a general "prune anything not selected": that would make a
+    `--max-docs 15` smoke run delete the rest of the corpus.
+    """
+    cleared = 0
+
+    for path in sorted(EXCLUDED_DOCS):
+        stored = count_source_chunks(conn, repository_id, "doc", path)
+
+        if not stored:
+            continue
+
+        replace_chunks(conn, repository_id, "doc", path, [])
+        conn.commit()
+        cleared += stored
+
+        logger.info("cleared %d chunks stored for excluded document %s", stored, path)
+
+    return cleared
+
+
 def ingest_documents(
     conn: Connection,
     reader: GitHubReader,
@@ -86,8 +134,16 @@ def ingest_documents(
     prefix: str,
     limit: int | None = None,
 ) -> Stats:
-    paths = reader.list_paths(repo, ref, prefix=prefix, suffix=".md")
+    _clear_excluded_documents(conn, repository_id)
 
+    paths = [
+        path
+        for path in reader.list_paths(repo, ref, prefix=prefix, suffix=".md")
+        if path not in EXCLUDED_DOCS
+    ]
+
+    # Excluded before the limit, so --max-docs 15 fetches fifteen documents
+    # that count rather than fourteen and the changelog.
     if limit is not None:
         paths = paths[:limit]
 
