@@ -24,14 +24,18 @@ default never requires a re-ingest.
 
 from __future__ import annotations
 
+import argparse
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import psycopg
 from psycopg import Connection
 
+from .config import get_settings
 from .embeddings import get_embedder
-from .store import _vector_literal
+from .github import RepoRef
+from .store import _vector_literal, find_repository
 
 logger = logging.getLogger(__name__)
 
@@ -218,3 +222,89 @@ def find_similar_issues(
         exclude_source_ref=None if exclude_issue is None else str(exclude_issue),
         instruct=False,
     )
+
+
+# ---- Command line ----------------------------------------------------------
+#
+# Retrieval has no HTTP endpoint yet on purpose: day 5's agent calls these
+# functions in-process as a tool, and day 6 is when the gateway talks to this
+# service over HTTP. Until then this is how you see whether search works.
+
+_PREVIEW_CHARS = 160
+
+
+def build_parser() -> argparse.ArgumentParser:
+    settings = get_settings()
+    parser = argparse.ArgumentParser(
+        prog="python -m triagebot_ai.retrieval",
+        description="Search the ingested corpus.",
+    )
+    parser.add_argument("query", help="text to search for, e.g. an issue title")
+    parser.add_argument("--repo", default=settings.corpus_repo, help="owner/name to search")
+    parser.add_argument(
+        "--kind",
+        choices=("docs", "issues", "both"),
+        default="both",
+        help="what to search (default: both)",
+    )
+    parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="hits per kind")
+    parser.add_argument(
+        "--exclude-issue",
+        default=None,
+        help="issue number to leave out, as duplicate detection does for the issue it is triaging",
+    )
+
+    return parser
+
+
+def _report(title: str, hits: Sequence[Hit]) -> None:
+    print(f"\n{title}")
+
+    if not hits:
+        print("  (nothing)")
+        return
+
+    for hit in hits:
+        preview = " ".join(hit.content.split())[:_PREVIEW_CHARS]
+        print(f"  {hit.similarity:.3f}  {hit.source_ref}#{hit.chunk_index}  {preview}")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
+
+    args = build_parser().parse_args(argv)
+    settings = get_settings()
+    repo = RepoRef.parse(args.repo)
+
+    with psycopg.connect(settings.database_url) as conn:
+        repository_id = find_repository(conn, repo.owner, repo.name)
+
+        if repository_id is None:
+            print(f"{repo} has not been ingested. Run python -m triagebot_ai.ingest first.")
+            return 1
+
+        print(f"query: {args.query!r}  repo: {repo}")
+
+        if args.kind in ("docs", "both"):
+            _report(
+                "documentation (instructed query):",
+                find_related_docs(conn, repository_id, args.query, limit=args.limit),
+            )
+
+        if args.kind in ("issues", "both"):
+            _report(
+                "similar issues (plain query):",
+                find_similar_issues(
+                    conn,
+                    repository_id,
+                    args.query,
+                    limit=args.limit,
+                    exclude_issue=args.exclude_issue,
+                ),
+            )
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
