@@ -29,16 +29,23 @@ comparison really is like against like. An issue citing several pages counts
 as solved if any of them is retrieved. The issue being queried is excluded
 from issue searches, as `find_similar_issues` does in production.
 
-Corpus: `fastapi/fastapi`, 159 documents in 3199 chunks and 302 issues in 1166
-chunks, embedded with `BAAI/bge-small-en-v1.5`.
+Corpus as measured: `fastapi/fastapi`, 159 documents in 3199 chunks and 302
+issues in 1166 chunks, embedded with `BAAI/bge-small-en-v1.5`.
 
 ```bash
 cd apps/ai && uv run python scripts/measure_query_prefix.py
 ```
 
+That now reports the second table below, because the ingest has since stopped
+taking the changelog — the corpus it reads is 158 documents in 1603 chunks.
+**The first table can no longer be reproduced from a fresh ingest**; it needs
+`release-notes.md` taken out of `EXCLUDED_DOCS` in `ingest.py` and the
+documents re-ingested. `--exclude-doc` removes a source from the search, so it
+can narrow a corpus but never widen one.
+
 ## Documentation, asymmetric
 
-36 labelled queries, searching all 159 documents:
+36 labelled queries, searching all 159 documents, changelog included:
 
 | | R@1 | R@5 | MRR |
 |---|---|---|---|
@@ -46,9 +53,9 @@ cd apps/ai && uv run python scripts/measure_query_prefix.py
 | plain | 0.194 | 0.389 | 0.266 |
 | difference | −0.056 | ±0.000 | −0.032 |
 
-35 labelled queries, with `release-notes.md` excluded from the search — one
-query's only cited page *was* the changelog, which makes it unanswerable
-rather than hard, so it drops out:
+35 labelled queries, with `release-notes.md` out of the corpus — one query's
+only cited page *was* the changelog, which makes it unanswerable rather than
+hard, so it drops out. **This is what the ingest produces now:**
 
 | | R@1 | R@5 | MRR |
 |---|---|---|---|
@@ -81,10 +88,13 @@ Excluding it lifts R@1 from 0.139 to 0.229 for instructed queries, a 65%
 relative improvement, for a corpus that is otherwise unchanged. It is the
 largest single effect measured here, and it is not about the prefix at all.
 
-Worth deciding before the agent starts grounding replies on retrieved text:
-whether the ingest should skip the changelog. Not changed here — the ingest's
-document selection is a settled decision and this is only the evidence for
-revisiting it.
+**Acted on.** The ingest now skips it — see `EXCLUDED_DOCS` in `ingest.py` and
+the corpus-documents row in CLAUDE.md's settled decisions. A run also clears
+whatever chunks an earlier ingest stored for it, because `replace_chunks` only
+prunes within a source: without that, excluding a document would take effect
+only on a database that had never been ingested, which is the opposite of
+where it matters. Applied to the development corpus it cleared 1596 chunks,
+and re-measuring the cleaned corpus reproduced the second table exactly.
 
 ## Similar issues, symmetric
 

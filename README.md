@@ -145,6 +145,13 @@ left behind.
   filtering client-side tops out around 40 real issues no matter how long you
   wait. The search endpoint's `is:issue` filters server-side, so every
   returned item counts: 100 issues in one request.
+- **The changelog is skipped.** `release-notes.md` was 1596 of 3199 document
+  chunks on its own — half the corpus from one file — and it quotes every
+  merged pull request, so it reads like an issue and competed with real
+  documentation for every issue-shaped query. Leaving it out lifts R@1 from
+  0.139 to 0.229; see [docs/retrieval.md](docs/retrieval.md). A run also
+  clears any chunks an earlier ingest stored for it, so an existing database
+  stops answering from it.
 - **Two separate budgets.** Core REST allows 60 requests an hour
   unauthenticated; search allows 10 a minute. A token
   (`TRIAGEBOT_GITHUB_TOKEN`, **no scopes needed** — the corpus is public)

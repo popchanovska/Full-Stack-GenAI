@@ -174,6 +174,34 @@ def replace_chunks(
     return len(rows)
 
 
+def count_source_chunks(
+    conn: Connection,
+    repository_id: int,
+    source_type: str,
+    source_ref: str,
+) -> int:
+    """How many chunks one source has stored right now.
+
+    Narrower than count_chunks because dropping a source from the ingest needs
+    to report what it removed, and "nothing stored" has to be told apart from
+    "cleared something".
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT count(*)
+              FROM chunks
+             WHERE repository_id = %s
+               AND source_type = %s
+               AND source_ref = %s
+            """,
+            (repository_id, source_type, source_ref),
+        )
+        row = cur.fetchone()
+
+    return int(row[0]) if row else 0
+
+
 def count_chunks(conn: Connection, repository_id: int, source_type: str | None = None) -> int:
     with conn.cursor() as cur:
         if source_type is None:
